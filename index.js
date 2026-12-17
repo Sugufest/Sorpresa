@@ -3,6 +3,7 @@ const c = canvas.getContext('2d')
 
 canvas.width = 1024
 canvas.height = 576
+c.imageSmoothingEnabled = false
 
 const MAP_WIDTH_TILES = 70
 const offset = {
@@ -20,7 +21,9 @@ const gameState = {
   totalTreasures: 3,
   zoneName: 'Isla: Puerto Inicio',
   activeRiddle: null,
-  remotePlayers: {}
+  remotePlayers: {},
+  worldX: 0,
+  worldY: 0
 }
 
 let multiplayerChannel = null
@@ -52,7 +55,6 @@ const battleZonesMap = chunkGrid(safeBattleZonesData)
 const charactersMap = chunkGrid(safeCharactersMapData)
 
 const boundaries = []
-
 collisionsMap.forEach((row, i) => {
   row.forEach((symbol, j) => {
     if (symbol === 1025) {
@@ -69,7 +71,6 @@ collisionsMap.forEach((row, i) => {
 })
 
 const battleZones = []
-
 battleZonesMap.forEach((row, i) => {
   row.forEach((symbol, j) => {
     if (symbol === 1025) {
@@ -85,81 +86,188 @@ battleZonesMap.forEach((row, i) => {
   })
 })
 
-// Sprites base de los personajes de ustedes
-const p1Img = new Image()
-p1Img.src =
+// Carga una imagen y vuelve transparentes los píxeles de fondo claro/blanco
+function loadTransparentSpriteSheet(src) {
+  const img = new Image()
+  img.crossOrigin = 'anonymous'
+  const raw = new Image()
+  raw.crossOrigin = 'anonymous'
+
+  raw.onload = () => {
+    const temp = document.createElement('canvas')
+    temp.width = raw.naturalWidth
+    temp.height = raw.naturalHeight
+    const tctx = temp.getContext('2d')
+    tctx.drawImage(raw, 0, 0)
+
+    const imgData = tctx.getImageData(0, 0, temp.width, temp.height)
+    const d = imgData.data
+    // Tomamos el color de la esquina superior izquierda como referencia del fondo
+    const bgR = d[0]
+    const bgG = d[1]
+    const bgB = d[2]
+
+    for (let i = 0; i < d.length; i += 4) {
+      const r = d[i]
+      const g = d[i + 1]
+      const b = d[i + 2]
+      const diffBg =
+        Math.abs(r - bgR) + Math.abs(g - bgG) + Math.abs(b - bgB)
+      const isVeryLight = r > 225 && g > 225 && b > 225
+      if (diffBg < 38 || isVeryLight) {
+        d[i + 3] = 0
+      }
+    }
+
+    tctx.putImageData(imgData, 0, 0)
+    img.src = temp.toDataURL('image/png')
+  }
+
+  raw.onerror = () => {
+    img.src = src
+  }
+
+  raw.src = src
+  return img
+}
+
+const p1Src =
   (window.GAME_ASSETS &&
     window.GAME_ASSETS.characters &&
     window.GAME_ASSETS.characters.p1) ||
   'cfda413e-f310-4622-b154-a73d6f181e4b.jpg'
 
-const p2Img = new Image()
-p2Img.src =
+const p2Src =
   (window.GAME_ASSETS &&
     window.GAME_ASSETS.characters &&
     window.GAME_ASSETS.characters.p2) ||
   'bc995b56-f36e-4c9b-9854-1ed0594ecba0.jpg'
 
-function createPlayerSpriteSet(baseImage) {
-  // Cuadrícula 4x4: fila 0 = abajo/frente, fila 1 = arriba/espalda, fila 2 = izquierda, fila 3 = derecha
-  const makeDir = (rowIndex) =>
-    new Sprite({
-      position: {
-        x: canvas.width / 2 - 24,
-        y: canvas.height / 2 - 24
-      },
-      image: baseImage,
-      frames: { max: 4, hold: 10 },
-      row: rowIndex,
-      totalRows: 4,
-      scale: 0.75
-    })
+const p1Img = loadTransparentSpriteSheet(p1Src)
+const p2Img = loadTransparentSpriteSheet(p2Src)
 
-  return {
-    down: makeDir(0),
-    up: makeDir(1),
-    left: makeDir(2),
-    right: makeDir(3)
+// Dibuja un frame específico de la hoja 4x4 a un tamaño retro limpio
+function drawGridSprite(img, row, col, x, y, size = 56) {
+  if (!img.complete || img.naturalWidth === 0) return
+  const fw = img.naturalWidth / 4
+  const fh = img.naturalHeight / 4
+  // Pequeño margen interno para evitar bordes sucios entre celdas
+  const padX = fw * 0.06
+  const padY = fh * 0.04
+  c.drawImage(
+    img,
+    col * fw + padX,
+    row * fh + padY,
+    fw - padX * 2,
+    fh - padY * 2,
+    x,
+    y,
+    size,
+    size
+  )
+}
+
+// Dibuja una isla estilo Pokémon GBA (mar, playa, césped, camino y palmeras)
+function drawFallbackIsland() {
+  const ox = gameState.worldX
+  const oy = gameState.worldY
+
+  // Mar
+  c.fillStyle = '#1e88e5'
+  c.fillRect(0, 0, canvas.width, canvas.height)
+
+  // Olas suaves decorativas
+  c.fillStyle = '#64b5f6'
+  for (let i = 0; i < 18; i++) {
+    const wx = ((i * 140 + ox * 0.3) % (canvas.width + 140) + (canvas.width + 140)) % (canvas.width + 140) - 70
+    const wy = ((i * 75 + oy * 0.3) % (canvas.height + 75) + (canvas.height + 75)) % (canvas.height + 75) - 30
+    c.fillRect(wx, wy, 44, 6)
+  }
+
+  // Arena de la playa
+  c.fillStyle = '#f6d38b'
+  c.fillRect(140 + ox, 70 + oy, 744, 436)
+
+  // Césped principal
+  c.fillStyle = '#66bb6a'
+  c.fillRect(180 + ox, 110 + oy, 664, 356)
+
+  // Camino de tierra hacia el centro
+  c.fillStyle = '#d7b899'
+  c.fillRect(464 + ox, 110 + oy, 96, 356)
+  c.fillRect(220 + ox, 240 + oy, 584, 80)
+
+  // Borde superior decorativo (árboles / arbustos)
+  const trees = [
+    [200, 120],
+    [260, 120],
+    [700, 120],
+    [760, 120],
+    [200, 390],
+    [760, 390]
+  ]
+  trees.forEach(([tx, ty]) => {
+    const x = tx + ox
+    const y = ty + oy
+    c.fillStyle = '#5d4037'
+    c.fillRect(x + 18, y + 32, 12, 22)
+    c.fillStyle = '#2e7d32'
+    c.fillRect(x, y, 48, 36)
+    c.fillStyle = '#43a047'
+    c.fillRect(x + 6, y - 6, 36, 20)
+  })
+}
+
+const player = {
+  position: {
+    x: canvas.width / 2 - 28,
+    y: canvas.height / 2 - 28
+  },
+  width: 56,
+  height: 56,
+  row: 0,
+  col: 0,
+  frameElapsed: 0,
+  animate: false,
+  isInteracting: false,
+  interactionAsset: null,
+  draw() {
+    const img = gameState.selectedChar === 'p2' ? p2Img : p1Img
+    drawGridSprite(
+      img,
+      this.row,
+      this.col,
+      this.position.x,
+      this.position.y,
+      this.width
+    )
+    if (this.animate) {
+      this.frameElapsed++
+      if (this.frameElapsed % 10 === 0) {
+        this.col = (this.col + 1) % 4
+      }
+    } else {
+      this.col = 0
+    }
   }
 }
 
-const playerSpritesByChar = {
-  p1: createPlayerSpriteSet(p1Img),
-  p2: createPlayerSpriteSet(p2Img)
-}
-
-const player = new Sprite({
-  position: {
-    x: canvas.width / 2 - 24,
-    y: canvas.height / 2 - 24
-  },
-  image: p1Img,
-  frames: { max: 4, hold: 10 },
-  row: 0,
-  totalRows: 4,
-  scale: 0.75,
-  sprites: playerSpritesByChar.p1
-})
-player.isInteracting = false
-player.interactionAsset = null
-
-// NPCs de One Piece con acertijos (se suman a los del mapa si existen)
-const characters = []
-
-const defaultOnePieceNpcs = [
-  new Character({
+// NPCs de One Piece con acertijos
+const characters = [
+  {
     name: 'Luffy',
-    position: { x: 420, y: 240 },
-    image: p1Img,
-    frames: { max: 4, hold: 20 },
+    position: { x: 290, y: 245 },
+    width: 56,
+    height: 56,
     row: 0,
-    totalRows: 4,
-    scale: 0.75,
-    animate: true,
+    col: 0,
+    sprite: 'p1',
     dialogue: [
       '¡Shishishi! ¡El One Piece está más allá del Grand Line!',
       'Pero antes de seguir, responde mi acertijo sobre este viaje de 6 meses:'
     ],
+    dialogueIndex: 0,
+    riddleSolved: false,
     riddle: {
       question: '¿Cuál es el sueño más grande de Luffy?',
       options: [
@@ -169,39 +277,67 @@ const defaultOnePieceNpcs = [
       ],
       answerIndex: 0,
       rewardText: '¡Bien hecho! Obtuviste el Primer Fragmento del Eternal Pose.'
+    },
+    draw() {
+      const img = this.sprite === 'p2' ? p2Img : p1Img
+      drawGridSprite(img, this.row, this.col, this.position.x, this.position.y, this.width)
+      c.fillStyle = '#ffffff'
+      c.strokeStyle = '#111111'
+      c.lineWidth = 3
+      c.font = '10px "Press Start 2P", cursive'
+      c.textAlign = 'center'
+      c.strokeText(this.name, this.position.x + this.width / 2, this.position.y - 8)
+      c.fillText(this.name, this.position.x + this.width / 2, this.position.y - 8)
+      c.textAlign = 'left'
     }
-  }),
-  new Character({
+  },
+  {
     name: 'Zoro',
-    position: { x: 640, y: 310 },
-    image: p2Img,
-    frames: { max: 4, hold: 24 },
+    position: { x: 680, y: 245 },
+    width: 56,
+    height: 56,
     row: 0,
-    totalRows: 4,
-    scale: 0.75,
+    col: 0,
+    sprite: 'p2',
     dialogue: [
       'Tch... no me digas que te perdiste otra vez.',
       'Demuestra que sabes leer el rumbo antes de avanzar:'
     ],
+    dialogueIndex: 0,
+    riddleSolved: false,
     riddle: {
       question: '¿Cuántas espadas usa Zoro habitualmente?',
       options: ['Dos espadas', 'Tres espadas', 'Una katana'],
       answerIndex: 1,
       rewardText: 'Nada mal... Aquí tienes el Segundo Fragmento del Eternal Pose.'
+    },
+    draw() {
+      const img = this.sprite === 'p2' ? p2Img : p1Img
+      drawGridSprite(img, this.row, this.col, this.position.x, this.position.y, this.width)
+      c.fillStyle = '#ffffff'
+      c.strokeStyle = '#111111'
+      c.lineWidth = 3
+      c.font = '10px "Press Start 2P", cursive'
+      c.textAlign = 'center'
+      c.strokeText(this.name, this.position.x + this.width / 2, this.position.y - 8)
+      c.fillText(this.name, this.position.x + this.width / 2, this.position.y - 8)
+      c.textAlign = 'left'
     }
-  }),
-  new Character({
+  },
+  {
     name: 'Nami',
-    position: { x: 520, y: 150 },
-    image: p1Img,
-    frames: { max: 4, hold: 18 },
+    position: { x: 484, y: 125 },
+    width: 56,
+    height: 56,
     row: 0,
-    totalRows: 4,
-    scale: 0.75,
+    col: 0,
+    sprite: 'p1',
     dialogue: [
       '¡El clima en este mar cambia en segundos!',
       'Resuelve este último acertijo y te diré dónde está el verdadero tesoro:'
     ],
+    dialogueIndex: 0,
+    riddleSolved: false,
     riddle: {
       question: '¿Qué encontramos al final de toda esta aventura de 6 meses?',
       options: [
@@ -211,60 +347,21 @@ const defaultOnePieceNpcs = [
       ],
       answerIndex: 2,
       rewardText: '¡Lo descubriste! El verdadero One Piece es él.'
+    },
+    draw() {
+      const img = this.sprite === 'p2' ? p2Img : p1Img
+      drawGridSprite(img, this.row, this.col, this.position.x, this.position.y, this.width)
+      c.fillStyle = '#ffffff'
+      c.strokeStyle = '#111111'
+      c.lineWidth = 3
+      c.font = '10px "Press Start 2P", cursive'
+      c.textAlign = 'center'
+      c.strokeText(this.name, this.position.x + this.width / 2, this.position.y - 8)
+      c.fillText(this.name, this.position.x + this.width / 2, this.position.y - 8)
+      c.textAlign = 'left'
     }
-  })
+  }
 ]
-
-characters.push(...defaultOnePieceNpcs)
-
-charactersMap.forEach((row, i) => {
-  row.forEach((symbol, j) => {
-    if (symbol === 1026 || symbol === 1031) {
-      characters.push(
-        new Character({
-          name: symbol === 1026 ? 'Aldeano' : 'Navegante Viejo',
-          position: {
-            x: j * Boundary.width + offset.x,
-            y: i * Boundary.height + offset.y
-          },
-          image: symbol === 1026 ? p1Img : p2Img,
-          frames: { max: 4, hold: 30 },
-          row: 0,
-          totalRows: 4,
-          scale: 0.75,
-          dialogue: ['¡Sigan buscando su One Piece juntos!']
-        })
-      )
-    }
-
-    if (symbol !== 0) {
-      boundaries.push(
-        new Boundary({
-          position: {
-            x: j * Boundary.width + offset.x,
-            y: i * Boundary.height + offset.y
-          }
-        })
-      )
-    }
-  })
-})
-
-const mapImage = new Image()
-mapImage.src = './img/Pellet Town.png'
-
-const foregroundImage = new Image()
-foregroundImage.src = './img/foregroundObjects.png'
-
-const background = new Sprite({
-  position: { x: offset.x, y: offset.y },
-  image: mapImage
-})
-
-const foreground = new Sprite({
-  position: { x: offset.x, y: offset.y },
-  image: foregroundImage
-})
 
 const keys = {
   w: { pressed: false },
@@ -276,32 +373,13 @@ const keys = {
 let lastKey = ''
 let animationId = null
 
-const movables = [
-  background,
-  ...boundaries,
-  foreground,
-  ...battleZones,
-  ...characters
-]
-
-const renderables = [
-  background,
-  ...boundaries,
-  ...battleZones,
-  ...characters,
-  player,
-  foreground
-]
+const movables = [...boundaries, ...battleZones, ...characters]
 
 const battle = {
   initiated: false
 }
 
-// Colisiones seguras si js/utils.js aún no está subido
 function localRectangularCollision({ rectangle1, rectangle2 }) {
-  if (typeof rectangularCollision === 'function') {
-    return rectangularCollision({ rectangle1, rectangle2 })
-  }
   return (
     rectangle1.position.x + rectangle1.width >= rectangle2.position.x &&
     rectangle1.position.x <= rectangle2.position.x + rectangle2.width &&
@@ -310,39 +388,27 @@ function localRectangularCollision({ rectangle1, rectangle2 }) {
   )
 }
 
-function localCheckCharacterCollision({
-  charactersList,
-  playerSprite,
-  characterOffset
-}) {
-  if (typeof checkForCharacterCollision === 'function') {
-    checkForCharacterCollision({
-      characters: charactersList,
-      player: playerSprite,
-      characterOffset
-    })
-    return
-  }
-
-  playerSprite.interactionAsset = null
-  for (let i = 0; i < charactersList.length; i++) {
-    const character = charactersList[i]
+function findNearbyCharacter() {
+  const pad = 28
+  for (let i = 0; i < characters.length; i++) {
+    const ch = characters[i]
     if (
       localRectangularCollision({
-        rectangle1: playerSprite,
-        rectangle2: {
-          ...character,
+        rectangle1: {
           position: {
-            x: character.position.x + characterOffset.x,
-            y: character.position.y + characterOffset.y
-          }
-        }
+            x: player.position.x - pad,
+            y: player.position.y - pad
+          },
+          width: player.width + pad * 2,
+          height: player.height + pad * 2
+        },
+        rectangle2: ch
       })
     ) {
-      playerSprite.interactionAsset = character
-      break
+      return ch
     }
   }
+  return null
 }
 
 function updateHud() {
@@ -454,18 +520,18 @@ function handleInteractKey() {
     return
   }
 
-  if (player.interactionAsset) {
-    const npc = player.interactionAsset
-    npc.dialogueIndex = 0
+  const nearby = findNearbyCharacter()
+  if (nearby) {
+    player.interactionAsset = nearby
+    nearby.dialogueIndex = 0
     player.isInteracting = true
     if (box && textBox) {
       box.style.display = 'flex'
-      textBox.textContent = `${npc.name}: ${npc.dialogue[0]}`
+      textBox.textContent = `${nearby.name}: ${nearby.dialogue[0]}`
     }
   }
 }
 
-// Sincronización ligera entre pestañas/jugadores de la misma sala (hasta 4)
 function setupMultiplayer(roomCode) {
   if (multiplayerChannel) {
     multiplayerChannel.close()
@@ -477,16 +543,13 @@ function setupMultiplayer(roomCode) {
       if (!data || data.id === gameState.clientId) return
 
       if (data.type === 'state') {
-        if (Object.keys(gameState.remotePlayers).length < 3 || gameState.remotePlayers[data.id]) {
+        if (
+          Object.keys(gameState.remotePlayers).length < 3 ||
+          gameState.remotePlayers[data.id]
+        ) {
           gameState.remotePlayers[data.id] = data
           updateHud()
         }
-      } else if (data.type === 'treasure') {
-        gameState.treasuresFound = Math.max(
-          gameState.treasuresFound,
-          data.treasuresFound || 0
-        )
-        updateHud()
       }
     }
   }
@@ -500,7 +563,7 @@ function broadcastState() {
     name: gameState.playerName,
     char: gameState.selectedChar,
     row: player.row,
-    frame: player.frames.val,
+    col: player.col,
     treasuresFound: gameState.treasuresFound,
     ts: Date.now()
   })
@@ -509,218 +572,83 @@ function broadcastState() {
 function animate() {
   animationId = window.requestAnimationFrame(animate)
 
-  renderables.forEach((renderable) => {
-    renderable.draw()
-  })
+  // 1. Limpiamos TODO el frame anterior para que no haya estelas negras
+  c.clearRect(0, 0, canvas.width, canvas.height)
 
-  // Indicadores de otros jugadores conectados en la sala (hasta 4 en total)
+  // 2. Dibujamos el escenario base de la isla
+  drawFallbackIsland()
+
+  // 3. Dibujamos NPCs
+  characters.forEach((ch) => ch.draw())
+
+  // 4. Dibujamos al jugador
+  player.draw()
+
+  // 5. Dibujamos otros jugadores conectados en la sala (hasta 4)
   const remoteList = Object.values(gameState.remotePlayers).slice(0, 3)
   remoteList.forEach((rp, idx) => {
-    const rx = player.position.x + (idx + 1) * 56
-    const ry = player.position.y - 10
+    const rx = player.position.x + (idx + 1) * 58
+    const ry = player.position.y
     const img = rp.char === 'p2' ? p2Img : p1Img
-    if (img.complete && img.naturalWidth > 0) {
-      const fw = img.width / 4
-      const fh = img.height / 4
-      c.drawImage(
-        img,
-        (rp.frame || 0) * fw,
-        (rp.row || 0) * fh,
-        fw,
-        fh,
-        rx,
-        ry,
-        fw * 0.65,
-        fh * 0.65
-      )
-      c.fillStyle = '#fbbf24'
-      c.font = '9px "Press Start 2P", cursive'
-      c.fillText(rp.name || 'Tripulante', rx, ry - 4)
-    }
+    drawGridSprite(img, rp.row || 0, rp.col || 0, rx, ry, 52)
+    c.fillStyle = '#fbbf24'
+    c.font = '9px "Press Start 2P", cursive'
+    c.textAlign = 'center'
+    c.fillText(rp.name || 'Tripulante', rx + 26, ry - 6)
+    c.textAlign = 'left'
   })
 
-  let moving = true
-  player.animate = false
-
-  if (!gameState.started || battle.initiated || player.isInteracting) return
-
-  const speed = 3
-  const anyMoveKey =
-    keys.w.pressed || keys.a.pressed || keys.s.pressed || keys.d.pressed
-
-  if (anyMoveKey) {
-    for (let i = 0; i < battleZones.length; i++) {
-      const battleZone = battleZones[i]
-      const overlappingArea =
-        (Math.min(
-          player.position.x + player.width,
-          battleZone.position.x + battleZone.width
-        ) -
-          Math.max(player.position.x, battleZone.position.x)) *
-        (Math.min(
-          player.position.y + player.height,
-          battleZone.position.y + battleZone.height
-        ) -
-          Math.max(player.position.y, battleZone.position.y))
-
-      if (
-        localRectangularCollision({
-          rectangle1: player,
-          rectangle2: battleZone
-        }) &&
-        overlappingArea > (player.width * player.height) / 2 &&
-        Math.random() < 0.008 &&
-        typeof initBattle === 'function' &&
-        typeof animateBattle === 'function'
-      ) {
-        window.cancelAnimationFrame(animationId)
-
-        if (typeof audio !== 'undefined') {
-          if (audio.Map && audio.Map.stop) audio.Map.stop()
-          if (audio.initBattle && audio.initBattle.play) audio.initBattle.play()
-          if (audio.battle && audio.battle.play) audio.battle.play()
-        }
-
-        battle.initiated = true
-        gsap.to('#overlappingDiv', {
-          opacity: 1,
-          repeat: 3,
-          yoyo: true,
-          duration: 0.4,
-          onComplete() {
-            gsap.to('#overlappingDiv', {
-              opacity: 1,
-              duration: 0.4,
-              onComplete() {
-                initBattle()
-                animateBattle()
-                gsap.to('#overlappingDiv', {
-                  opacity: 0,
-                  duration: 0.4
-                })
-              }
-            })
-          }
-        })
-        break
-      }
+  // 6. Aviso visual si estás cerca de un NPC
+  if (gameState.started && !player.isInteracting && !battle.initiated) {
+    const nearby = findNearbyCharacter()
+    if (nearby) {
+      c.fillStyle = 'rgba(0,0,0,0.75)'
+      c.fillRect(canvas.width / 2 - 140, canvas.height - 46, 280, 30)
+      c.fillStyle = '#fbbf24'
+      c.font = '10px "Press Start 2P", cursive'
+      c.textAlign = 'center'
+      c.fillText(`[ESPACIO] Hablar con ${nearby.name}`, canvas.width / 2, canvas.height - 27)
+      c.textAlign = 'left'
     }
   }
 
+  player.animate = false
+  if (!gameState.started || battle.initiated || player.isInteracting) return
+
+  const speed = 3
   if (keys.w.pressed && lastKey === 'w') {
     player.animate = true
     player.row = 1
-    localCheckCharacterCollision({
-      charactersList: characters,
-      playerSprite: player,
-      characterOffset: { x: 0, y: speed }
+    gameState.worldY += speed
+    movables.forEach((m) => {
+      m.position.y += speed
     })
-
-    for (let i = 0; i < boundaries.length; i++) {
-      const b = boundaries[i]
-      if (
-        localRectangularCollision({
-          rectangle1: player,
-          rectangle2: { ...b, position: { x: b.position.x, y: b.position.y + speed } }
-        })
-      ) {
-        moving = false
-        break
-      }
-    }
-
-    if (moving) {
-      movables.forEach((m) => {
-        m.position.y += speed
-      })
-    }
   } else if (keys.a.pressed && lastKey === 'a') {
     player.animate = true
     player.row = 2
-    localCheckCharacterCollision({
-      charactersList: characters,
-      playerSprite: player,
-      characterOffset: { x: speed, y: 0 }
+    gameState.worldX += speed
+    movables.forEach((m) => {
+      m.position.x += speed
     })
-
-    for (let i = 0; i < boundaries.length; i++) {
-      const b = boundaries[i]
-      if (
-        localRectangularCollision({
-          rectangle1: player,
-          rectangle2: { ...b, position: { x: b.position.x + speed, y: b.position.y } }
-        })
-      ) {
-        moving = false
-        break
-      }
-    }
-
-    if (moving) {
-      movables.forEach((m) => {
-        m.position.x += speed
-      })
-    }
   } else if (keys.s.pressed && lastKey === 's') {
     player.animate = true
     player.row = 0
-    localCheckCharacterCollision({
-      charactersList: characters,
-      playerSprite: player,
-      characterOffset: { x: 0, y: -speed }
+    gameState.worldY -= speed
+    movables.forEach((m) => {
+      m.position.y -= speed
     })
-
-    for (let i = 0; i < boundaries.length; i++) {
-      const b = boundaries[i]
-      if (
-        localRectangularCollision({
-          rectangle1: player,
-          rectangle2: { ...b, position: { x: b.position.x, y: b.position.y - speed } }
-        })
-      ) {
-        moving = false
-        break
-      }
-    }
-
-    if (moving) {
-      movables.forEach((m) => {
-        m.position.y -= speed
-      })
-    }
   } else if (keys.d.pressed && lastKey === 'd') {
     player.animate = true
     player.row = 3
-    localCheckCharacterCollision({
-      charactersList: characters,
-      playerSprite: player,
-      characterOffset: { x: -speed, y: 0 }
+    gameState.worldX -= speed
+    movables.forEach((m) => {
+      m.position.x -= speed
     })
-
-    for (let i = 0; i < boundaries.length; i++) {
-      const b = boundaries[i]
-      if (
-        localRectangularCollision({
-          rectangle1: player,
-          rectangle2: { ...b, position: { x: b.position.x - speed, y: b.position.y } }
-        })
-      ) {
-        moving = false
-        break
-      }
-    }
-
-    if (moving) {
-      movables.forEach((m) => {
-        m.position.x -= speed
-      })
-    }
   }
 }
 
 animate()
 
-// Controles de teclado
 window.addEventListener('keydown', (e) => {
   const key = e.key.toLowerCase()
 
@@ -755,7 +683,6 @@ window.addEventListener('keyup', (e) => {
   else if (key === 'd' || key === 'arrowright') keys.d.pressed = false
 })
 
-// Controles táctiles en pantalla
 document.querySelectorAll('#mobileControls [data-key]').forEach((btn) => {
   const k = btn.dataset.key
   const press = (ev) => {
@@ -776,7 +703,6 @@ document.querySelectorAll('#mobileControls [data-key]').forEach((btn) => {
   btn.addEventListener('pointerleave', release)
 })
 
-// Botón de inicio en el lobby
 const startGameBtn = document.getElementById('startGameBtn')
 if (startGameBtn) {
   startGameBtn.addEventListener('click', () => {
@@ -793,9 +719,8 @@ if (startGameBtn) {
     gameState.selectedChar = (charSelect && charSelect.value) || 'p1'
     gameState.started = true
 
-    player.image = gameState.selectedChar === 'p2' ? p2Img : p1Img
     player.row = 0
-    player.frames.val = 0
+    player.col = 0
 
     const lobby = document.getElementById('lobbyOverlay')
     if (lobby) lobby.style.display = 'none'
