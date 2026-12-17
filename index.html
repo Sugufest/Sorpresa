@@ -1,133 +1,279 @@
-<head>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link
-    href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap"
-    rel="stylesheet"
-  />
-  <style>
-    * {
-      font-family: 'Press Start 2P', cursive;
-      box-sizing: border-box;
-    }
+<!DOCTYPE html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>One Piece: Nuestro Tesoro (6 Meses)</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      * {
+        font-family: 'Press Start 2P', cursive;
+        box-sizing: border-box;
+      }
 
-    body {
-      background-color: black;
-    }
+      body {
+        margin: 0;
+        background-color: #0b132b;
+        color: #111;
+        min-height: 100vh;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        overflow: hidden;
+      }
 
-    h1 {
-      margin: 0;
-    }
+      h1,
+      h2,
+      p {
+        margin: 0;
+      }
 
-    button {
-      border: 0;
-      cursor: pointer;
-      font-size: 16px;
-    }
+      button {
+        border: 0;
+        cursor: pointer;
+        font-size: 13px;
+        background-color: #ffffff;
+        color: #111111;
+        transition: background-color 0.15s ease;
+      }
 
-    button:hover {
-      background-color: #ddd;
-    }
-  </style>
-</head>
+      button:hover {
+        background-color: #e2e8f0;
+      }
 
-<div style="display: inline-block; position: relative">
-  <div
-    id="overlappingDiv"
-    style="
-      background-color: black;
-      position: absolute;
-      top: 0;
-      right: 0;
-      bottom: 0;
-      left: 0;
-      opacity: 0;
-      pointer-events: none;
-      z-index: 10;
-    "
-  ></div>
+      #gameWrapper {
+        display: inline-block;
+        position: relative;
+        width: 1024px;
+        max-width: 100vw;
+        aspect-ratio: 16 / 9;
+        border: 4px solid #f59e0b;
+        box-shadow: 0 20px 50px rgba(0, 0, 0, 0.7);
+        background-color: #000;
+      }
 
-  <canvas></canvas>
-  <div
-    id="characterDialogueBox"
-    style="
-      background-color: white;
-      height: 140px;
-      position: absolute;
-      bottom: 0;
-      left: 0;
-      right: 0;
-      border-top: 4px black solid;
-      display: none;
-      padding: 12px;
-    "
-  ></div>
+      canvas {
+        display: block;
+        width: 100%;
+        height: 100%;
+        image-rendering: pixelated;
+      }
 
-  <div id="userInterface" style="display: none">
-    <!-- Represents health bar of draggle (enemy) -->
-    <div
-      style="
-        background-color: white;
-        width: 250px;
+      /* Transición negra estilo batalla Pokémon */
+      #overlappingDiv {
+        background-color: black;
         position: absolute;
-        top: 50px;
-        left: 50px;
+        inset: 0;
+        opacity: 0;
+        pointer-events: none;
+        z-index: 20;
+      }
+
+      /* Barra superior minimalista (HUD) */
+      #topHud {
+        position: absolute;
+        top: 10px;
+        left: 10px;
+        right: 10px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        pointer-events: none;
+        z-index: 12;
+      }
+
+      .hudBadge {
+        background: rgba(255, 255, 255, 0.92);
+        border: 3px solid #111;
+        padding: 8px 12px;
+        font-size: 10px;
+        pointer-events: auto;
+      }
+
+      /* Pantalla de inicio / Selector de personaje y sala (2-4 jugadores) */
+      #lobbyOverlay {
+        position: absolute;
+        inset: 0;
+        background: linear-gradient(
+          180deg,
+          rgba(11, 19, 43, 0.95),
+          rgba(28, 37, 65, 0.95)
+        );
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 16px;
+        padding: 20px;
+        z-index: 30;
+        text-align: center;
+        color: #fff;
+      }
+
+      #lobbyOverlay h1 {
+        font-size: 20px;
+        color: #fbbf24;
+        line-height: 1.4;
+      }
+
+      .lobbyCard {
+        background: #fff;
+        color: #111;
+        border: 4px solid #111;
+        padding: 16px;
+        width: 100%;
+        max-width: 600px;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        font-size: 10px;
+      }
+
+      .lobbyRow {
+        display: flex;
+        gap: 10px;
+        justify-content: center;
+        align-items: center;
+        flex-wrap: wrap;
+      }
+
+      .lobbyCard input,
+      .lobbyCard select {
+        font-family: 'Press Start 2P', cursive;
+        font-size: 10px;
+        padding: 8px;
+        border: 3px solid #111;
+        width: 100%;
+        max-width: 260px;
+      }
+
+      .charPreviewBox {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 14px;
+      }
+
+      .charOption {
+        border: 3px solid #111;
+        padding: 8px;
+        background: #f1f5f9;
+        cursor: pointer;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 6px;
+        width: 170px;
+        font-size: 9px;
+      }
+
+      .charOption.selected {
+        border-color: #f59e0b;
+        background: #fef3c7;
+        box-shadow: 0 0 0 2px #111;
+      }
+
+      .charOption img {
+        width: 64px;
+        height: 64px;
+        object-fit: cover;
+        object-position: left top;
+        image-rendering: pixelated;
+        border: 2px solid #111;
+        background: #fff;
+      }
+
+      .btnPrimary {
+        background: #fbbf24;
+        border: 3px solid #111;
+        padding: 12px 18px;
+        font-size: 12px;
+      }
+
+      .btnPrimary:hover {
+        background: #f59e0b;
+      }
+
+      /* Caja de diálogo de NPCs y acertijos */
+      #characterDialogueBox {
+        background-color: white;
+        min-height: 140px;
+        position: absolute;
+        bottom: 0;
+        left: 0;
+        right: 0;
+        border-top: 4px black solid;
+        display: none;
+        flex-direction: column;
+        justify-content: space-between;
+        padding: 16px;
+        font-size: 13px;
+        line-height: 1.6;
+        z-index: 15;
+      }
+
+      #riddleOptions {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+        margin-top: 10px;
+      }
+
+      #riddleOptions button {
+        border: 3px solid #111;
+        padding: 8px 12px;
+        font-size: 10px;
+      }
+
+      /* Interfaz de combate tipo Pokémon */
+      #userInterface {
+        display: none;
+      }
+
+      .healthCard {
+        background-color: white;
+        width: 260px;
+        position: absolute;
         border: 4px black solid;
         padding: 12px;
-      "
-    >
-      <h1 style="font-size: 16px">Draggle</h1>
-      <div style="position: relative">
-        <div
-          style="height: 5px; background-color: #ccc; margin-top: 10px"
-        ></div>
-        <div
-          id="enemyHealthBar"
-          style="
-            height: 5px;
-            background-color: green;
-            position: absolute;
-            top: 0;
-            left: 0;
-            right: 0;
-          "
-        ></div>
-      </div>
-    </div>
+        z-index: 14;
+      }
 
-    <!-- Represents health bar of emby (us) -->
-    <div
-      style="
-        background-color: white;
-        width: 250px;
+      #enemyCard {
+        top: 56px;
+        left: 40px;
+      }
+
+      #playerCard {
+        bottom: 160px;
+        right: 40px;
+      }
+
+      .healthBarBg {
+        height: 8px;
+        background-color: #ccc;
+        margin-top: 10px;
+        position: relative;
+        border: 2px solid #111;
+      }
+
+      #enemyHealthBar,
+      #playerHealthBar {
+        height: 100%;
+        width: 100%;
+        background-color: #16a34a;
         position: absolute;
-        top: 330px;
-        right: 50px;
-        border: 4px black solid;
-        padding: 12px;
-      "
-    >
-      <h1 style="font-size: 16px">Emby</h1>
-      <div style="position: relative">
-        <div
-          style="height: 5px; background-color: #ccc; margin-top: 10px"
-        ></div>
-        <div
-          id="playerHealthBar"
-          style="
-            height: 5px;
-            background-color: green;
-            position: absolute;
-            top: 0;
-            left: 0;
-            right: 0;
-          "
-        ></div>
-      </div>
-    </div>
+        top: 0;
+        left: 0;
+      }
 
-    <div
-      style="
+      #battleBottomBar {
         background-color: white;
         height: 140px;
         position: absolute;
@@ -136,65 +282,276 @@
         right: 0;
         border-top: 4px black solid;
         display: flex;
-      "
-    >
-      <div
-        id="dialogueBox"
-        style="
-          position: absolute;
-          top: 0;
-          right: 0;
-          bottom: 0;
-          left: 0;
-          background-color: white;
-          padding: 12px;
-          display: none;
-          cursor: pointer;
-        "
-      >
-        sdkfjlsdajl
-      </div>
-      <div
-        id="attacksBox"
-        style="
-          width: 66.66%;
-          display: grid;
-          grid-template-columns: repeat(2, 1fr);
-        "
-      ></div>
-      <div
-        style="
+        z-index: 15;
+      }
+
+      #dialogueBox {
+        position: absolute;
+        inset: 0;
+        background-color: white;
+        padding: 16px;
+        display: none;
+        cursor: pointer;
+        font-size: 13px;
+        line-height: 1.6;
+        z-index: 16;
+      }
+
+      #attacksBox {
+        width: 66.66%;
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+      }
+
+      #attacksBox button {
+        border: 1px solid #e2e8f0;
+        font-size: 12px;
+      }
+
+      #attackTypeBox {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 33.33%;
+        border-left: 4px black solid;
+        padding: 8px;
+        text-align: center;
+      }
+
+      /* Escena final: El verdadero One Piece */
+      #endingOverlay {
+        position: absolute;
+        inset: 0;
+        background: rgba(11, 19, 43, 0.96);
+        color: #fff;
+        display: none;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 18px;
+        padding: 32px;
+        text-align: center;
+        z-index: 40;
+      }
+
+      #endingOverlay h2 {
+        color: #fbbf24;
+        font-size: 20px;
+        line-height: 1.5;
+      }
+
+      #endingOverlay p {
+        font-size: 12px;
+        line-height: 1.8;
+        max-width: 680px;
+      }
+
+      /* Controles táctiles para móvil */
+      #mobileControls {
+        display: none;
+        position: absolute;
+        bottom: 16px;
+        left: 16px;
+        right: 16px;
+        justify-content: space-between;
+        align-items: flex-end;
+        pointer-events: none;
+        z-index: 11;
+      }
+
+      .dpad {
+        display: grid;
+        grid-template-columns: repeat(3, 44px);
+        grid-template-rows: repeat(3, 44px);
+        gap: 4px;
+        pointer-events: auto;
+      }
+
+      .dpad button,
+      #actionBtn {
+        border: 3px solid #111;
+        background: rgba(255, 255, 255, 0.85);
+        font-size: 14px;
+        pointer-events: auto;
+      }
+
+      #actionBtn {
+        width: 64px;
+        height: 64px;
+        border-radius: 50%;
+      }
+
+      @media (max-width: 900px) {
+        #mobileControls {
           display: flex;
-          align-items: center;
-          justify-content: center;
-          width: 33.33%;
-          border-left: 4px black solid;
-        "
-      >
-        <h1 id="attackType" style="font-size: 16px">Attack Type</h1>
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="gameWrapper">
+      <div id="overlappingDiv"></div>
+
+      <!-- HUD superior -->
+      <div id="topHud">
+        <div id="zoneBadge" class="hudBadge">Isla: Puerto Inicio</div>
+        <div id="roomBadge" class="hudBadge">Sala: --- | Tesoros: 0/3</div>
+      </div>
+
+      <!-- Lobby inicial (1 a 4 jugadores) -->
+      <div id="lobbyOverlay">
+        <h1>ONE PIECE<br />NUESTRO TESORO</h1>
+        <div class="lobbyCard">
+          <div class="lobbyRow">
+            <input
+              id="playerNameInput"
+              type="text"
+              placeholder="Tu nombre"
+              maxlength="14"
+            />
+            <input
+              id="roomCodeInput"
+              type="text"
+              placeholder="Código sala (ej: 6MESES)"
+              maxlength="10"
+            />
+          </div>
+
+          <div class="charPreviewBox">
+            <button type="button" class="charOption selected" data-char="p1">
+              <img
+                src="cfda413e-f310-4622-b154-a73d6f181e4b.jpg"
+                alt="Personaje 1"
+              />
+              <span>Personaje 1</span>
+            </button>
+            <button type="button" class="charOption" data-char="p2">
+              <img
+                src="bc995b56-f36e-4c9b-9854-1ed0594ecba0.jpg"
+                alt="Personaje 2"
+              />
+              <span>Personaje 2</span>
+            </button>
+          </div>
+
+          <select id="characterSelect" style="display: none">
+            <option value="p1" selected>Personaje 1</option>
+            <option value="p2">Personaje 2</option>
+          </select>
+
+          <div class="lobbyRow">
+            <button id="startGameBtn" class="btnPrimary">
+              ZARPAR A LA AVENTURA
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <canvas></canvas>
+
+      <!-- Diálogo de NPCs y acertijos -->
+      <div id="characterDialogueBox">
+        <div id="characterDialogueText"></div>
+        <div id="riddleOptions"></div>
+      </div>
+
+      <!-- Interfaz de combate por turnos -->
+      <div id="userInterface">
+        <div id="enemyCard" class="healthCard">
+          <h1 id="enemyName" style="font-size: 14px">Jefe</h1>
+          <div class="healthBarBg">
+            <div id="enemyHealthBar"></div>
+          </div>
+        </div>
+
+        <div id="playerCard" class="healthCard">
+          <h1 id="playerName" style="font-size: 14px">Capitán</h1>
+          <div class="healthBarBg">
+            <div id="playerHealthBar"></div>
+          </div>
+        </div>
+
+        <div id="battleBottomBar">
+          <div id="dialogueBox"></div>
+          <div id="attacksBox"></div>
+          <div id="attackTypeBox">
+            <h1 id="attackType" style="font-size: 13px">Tipo</h1>
+          </div>
+        </div>
+      </div>
+
+      <!-- Controles táctiles para móvil -->
+      <div id="mobileControls">
+        <div class="dpad">
+          <div></div>
+          <button data-key="w">▲</button>
+          <div></div>
+          <button data-key="a">◀</button>
+          <div></div>
+          <button data-key="d">▶</button>
+          <div></div>
+          <button data-key="s">▼</button>
+          <div></div>
+        </div>
+        <button id="actionBtn" data-key=" ">A</button>
+      </div>
+
+      <!-- Final: El One Piece es él -->
+      <div id="endingOverlay">
+        <h2>¡ENCONTRASTE EL ONE PIECE!</h2>
+        <p id="endingMessage">
+          Después de cruzar mares, vencer jefes y resolver cada acertijo, el
+          mayor tesoro nunca estuvo dentro de un cofre... El One Piece eres tú.
+          ¡Felices 6 meses, mi amor!
+        </p>
+        <button id="replayBtn" class="btnPrimary">VOLVER A JUGAR</button>
       </div>
     </div>
-  </div>
-</div>
-<script
-  src="https://cdnjs.cloudflare.com/ajax/libs/howler/2.2.3/howler.min.js"
-  integrity="sha512-6+YN/9o9BWrk6wSfGxQGpt3EUK6XeHi6yeHV+TYD2GR0Sj/cggRpXr1BrAQf0as6XslxomMUxXp2vIl+fv0QRA=="
-  crossorigin="anonymous"
-  referrerpolicy="no-referrer"
-></script>
-<script
-  src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.9.1/gsap.min.js"
-  integrity="sha512-H6cPm97FAsgIKmlBA4s774vqoN24V5gSQL4yBTDOY2su2DeXZVhQPxFK4P6GPdnZqM9fg1G3cMv5wD7e6cFLZQ=="
-  crossorigin="anonymous"
-  referrerpolicy="no-referrer"
-></script>
-<script src="data/audio.js"></script>
-<script src="data/battleZones.js"></script>
-<script src="data/collisions.js"></script>
-<script src="data/attacks.js"></script>
-<script src="data/monsters.js"></script>
-<script src="data/characters.js"></script>
-<script src="js/utils.js"></script>
-<script src="classes.js"></script>
-<script src="index.js"></script>
-<script src="battleScene.js"></script>
+
+    <!-- Configuración global de sprites -->
+    <script>
+      window.GAME_ASSETS = {
+        characters: {
+          p1: 'cfda413e-f310-4622-b154-a73d6f181e4b.jpg',
+          p2: 'bc995b56-f36e-4c9b-9854-1ed0594ecba0.jpg'
+        }
+      }
+
+      document.querySelectorAll('.charOption').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          document
+            .querySelectorAll('.charOption')
+            .forEach((b) => b.classList.remove('selected'))
+          btn.classList.add('selected')
+          document.getElementById('characterSelect').value = btn.dataset.char
+        })
+      })
+    </script>
+
+    <!-- Librerías externas -->
+    <script
+      src="https://cdnjs.cloudflare.com/ajax/libs/howler/2.2.3/howler.min.js"
+      integrity="sha512-6+YN/9o9BWrk6wSfGxQGpt3EUK6XeHi6yeHV+TYD2GR0Sj/cggRpXr1BrAQf0as6XslxomMUxXp2vIl+fv0QRA=="
+      crossorigin="anonymous"
+      referrerpolicy="no-referrer"
+    ></script>
+    <script
+      src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.9.1/gsap.min.js"
+      integrity="sha512-H6cPm97FAsgIKmlBA4s774vqoN24V5gSQL4yBTDOY2su2DeXZVhQPxFK4P6GPdnZqM9fg1G3cMv5wD7e6cFLZQ=="
+      crossorigin="anonymous"
+      referrerpolicy="no-referrer"
+    ></script>
+
+    <!-- Scripts del juego -->
+    <script src="data/audio.js"></script>
+    <script src="data/battleZones.js"></script>
+    <script src="data/collisions.js"></script>
+    <script src="data/attacks.js"></script>
+    <script src="data/monsters.js"></script>
+    <script src="data/characters.js"></script>
+    <script src="js/utils.js"></script>
+    <script src="classes.js"></script>
+    <script src="index.js"></script>
+    <script src="battleScene.js"></script>
+  </body>
+</html>
