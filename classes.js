@@ -1,77 +1,76 @@
 class Sprite {
   constructor({
     position,
-    velocity,
+    velocity = { x: 0, y: 0 },
     image,
     frames = { max: 1, hold: 10 },
-    sprites,
+    row = 0,
+    totalRows = 1,
+    sprites = null,
     animate = false,
     rotation = 0,
     scale = 1
   }) {
     this.position = position
+    this.velocity = velocity
     this.image = new Image()
     this.frames = { ...frames, val: 0, elapsed: 0 }
+    this.row = row
+    this.totalRows = totalRows
+    this.scale = scale
+    this.width = 48
+    this.height = 48
+
     this.image.onload = () => {
-      this.width = (this.image.width / this.frames.max) * scale
-      this.height = this.image.height * scale
+      this.width = (this.image.width / this.frames.max) * this.scale
+      this.height = (this.image.height / this.totalRows) * this.scale
     }
-    this.image.src = image.src
+
+    if (image && image.src) {
+      this.image.src = image.src
+    }
 
     this.animate = animate
     this.sprites = sprites
     this.opacity = 1
-
     this.rotation = rotation
-    this.scale = scale
   }
 
   draw() {
+    if (!this.image.complete || this.image.naturalWidth === 0) return
+
+    const frameW = this.image.width / this.frames.max
+    const frameH = this.image.height / this.totalRows
+    const drawW = frameW * this.scale
+    const drawH = frameH * this.scale
+
+    this.width = drawW
+    this.height = drawH
+
     c.save()
-    c.translate(
-      this.position.x + this.width / 2,
-      this.position.y + this.height / 2
-    )
+    c.translate(this.position.x + drawW / 2, this.position.y + drawH / 2)
     c.rotate(this.rotation)
-    c.translate(
-      -this.position.x - this.width / 2,
-      -this.position.y - this.height / 2
-    )
+    c.translate(-this.position.x - drawW / 2, -this.position.y - drawH / 2)
     c.globalAlpha = this.opacity
-
-    const crop = {
-      position: {
-        x: this.frames.val * (this.width / this.scale),
-        y: 0
-      },
-      width: this.image.width / this.frames.max,
-      height: this.image.height
-    }
-
-    const image = {
-      position: {
-        x: this.position.x,
-        y: this.position.y
-      },
-      width: this.image.width / this.frames.max,
-      height: this.image.height
-    }
 
     c.drawImage(
       this.image,
-      crop.position.x,
-      crop.position.y,
-      crop.width,
-      crop.height,
-      image.position.x,
-      image.position.y,
-      image.width * this.scale,
-      image.height * this.scale
+      this.frames.val * frameW,
+      this.row * frameH,
+      frameW,
+      frameH,
+      this.position.x,
+      this.position.y,
+      drawW,
+      drawH
     )
 
     c.restore()
 
-    if (!this.animate) return
+    if (!this.animate) {
+      this.frames.val = 0
+      return
+    }
 
     if (this.frames.max > 1) {
       this.frames.elapsed++
@@ -90,150 +89,120 @@ class Monster extends Sprite {
     velocity,
     image,
     frames = { max: 1, hold: 10 },
+    row = 0,
+    totalRows = 1,
     sprites,
     animate = false,
     rotation = 0,
+    scale = 1,
     isEnemy = false,
-    name,
-    attacks
+    name = 'Enemigo',
+    attacks = []
   }) {
     super({
       position,
       velocity,
       image,
       frames,
+      row,
+      totalRows,
       sprites,
       animate,
-      rotation
+      rotation,
+      scale
     })
     this.health = 100
+    this.maxHealth = 100
     this.isEnemy = isEnemy
     this.name = name
     this.attacks = attacks
   }
 
   faint() {
-    document.querySelector('#dialogueBox').innerHTML = this.name + ' fainted!'
+    const dialogueBox = document.querySelector('#dialogueBox')
+    if (dialogueBox) {
+      dialogueBox.style.display = 'block'
+      dialogueBox.innerHTML = `${this.name} fue derrotado!`
+    }
+
     gsap.to(this.position, {
-      y: this.position.y + 20
+      y: this.position.y + 20,
+      duration: 0.4
     })
     gsap.to(this, {
-      opacity: 0
+      opacity: 0,
+      duration: 0.4
     })
-    audio.battle.stop()
-    audio.victory.play()
+
+    if (typeof audio !== 'undefined') {
+      if (audio.battle && audio.battle.stop) audio.battle.stop()
+      if (audio.victory && audio.victory.play) audio.victory.play()
+    }
   }
 
   attack({ attack, recipient, renderedSprites }) {
-    document.querySelector('#dialogueBox').style.display = 'block'
-    document.querySelector('#dialogueBox').innerHTML =
-      this.name + ' used ' + attack.name
-
-    let healthBar = '#enemyHealthBar'
-    if (this.isEnemy) healthBar = '#playerHealthBar'
-
-    let rotation = 1
-    if (this.isEnemy) rotation = -2.2
-
-    recipient.health -= attack.damage
-
-    switch (attack.name) {
-      case 'Fireball':
-        audio.initFireball.play()
-        const fireballImage = new Image()
-        fireballImage.src = './img/fireball.png'
-        const fireball = new Sprite({
-          position: {
-            x: this.position.x,
-            y: this.position.y
-          },
-          image: fireballImage,
-          frames: {
-            max: 4,
-            hold: 10
-          },
-          animate: true,
-          rotation
-        })
-        renderedSprites.splice(1, 0, fireball)
-
-        gsap.to(fireball.position, {
-          x: recipient.position.x,
-          y: recipient.position.y,
-          onComplete: () => {
-            // Enemy actually gets hit
-            audio.fireballHit.play()
-            gsap.to(healthBar, {
-              width: recipient.health + '%'
-            })
-
-            gsap.to(recipient.position, {
-              x: recipient.position.x + 10,
-              yoyo: true,
-              repeat: 5,
-              duration: 0.08
-            })
-
-            gsap.to(recipient, {
-              opacity: 0,
-              repeat: 5,
-              yoyo: true,
-              duration: 0.08
-            })
-            renderedSprites.splice(1, 1)
-          }
-        })
-
-        break
-      case 'Tackle':
-        const tl = gsap.timeline()
-
-        let movementDistance = 20
-        if (this.isEnemy) movementDistance = -20
-
-        tl.to(this.position, {
-          x: this.position.x - movementDistance
-        })
-          .to(this.position, {
-            x: this.position.x + movementDistance * 2,
-            duration: 0.1,
-            onComplete: () => {
-              // Enemy actually gets hit
-              audio.tackleHit.play()
-              gsap.to(healthBar, {
-                width: recipient.health + '%'
-              })
-
-              gsap.to(recipient.position, {
-                x: recipient.position.x + 10,
-                yoyo: true,
-                repeat: 5,
-                duration: 0.08
-              })
-
-              gsap.to(recipient, {
-                opacity: 0,
-                repeat: 5,
-                yoyo: true,
-                duration: 0.08
-              })
-            }
-          })
-          .to(this.position, {
-            x: this.position.x
-          })
-        break
+    const dialogueBox = document.querySelector('#dialogueBox')
+    if (dialogueBox) {
+      dialogueBox.style.display = 'block'
+      dialogueBox.innerHTML = `${this.name} usó ${attack.name}!`
     }
+
+    const healthBar = this.isEnemy ? '#playerHealthBar' : '#enemyHealthBar'
+    recipient.health = Math.max(0, recipient.health - attack.damage)
+
+    const hitEffect = () => {
+      gsap.to(healthBar, {
+        width: `${(recipient.health / recipient.maxHealth) * 100}%`,
+        duration: 0.3
+      })
+
+      gsap.to(recipient.position, {
+        x: recipient.position.x + 10,
+        yoyo: true,
+        repeat: 5,
+        duration: 0.08
+      })
+
+      gsap.to(recipient, {
+        opacity: 0.2,
+        repeat: 5,
+        yoyo: true,
+        duration: 0.08
+      })
+    }
+
+    const tl = gsap.timeline()
+    const movementDistance = this.isEnemy ? -24 : 24
+
+    tl.to(this.position, {
+      x: this.position.x - movementDistance,
+      duration: 0.15
+    })
+      .to(this.position, {
+        x: this.position.x + movementDistance * 2,
+        duration: 0.12,
+        onComplete: () => {
+          if (typeof audio !== 'undefined' && audio.tackleHit && audio.tackleHit.play) {
+            audio.tackleHit.play()
+          }
+          hitEffect()
+        }
+      })
+      .to(this.position, {
+        x: this.position.x,
+        duration: 0.15
+      })
   }
 }
 
 class Boundary {
   static width = 48
   static height = 48
+
   constructor({ position }) {
     this.position = position
-    this.width = 48
-    this.height = 48
+    this.width = Boundary.width
+    this.height = Boundary.height
   }
 
   draw() {
@@ -248,24 +217,33 @@ class Character extends Sprite {
     velocity,
     image,
     frames = { max: 1, hold: 10 },
+    row = 0,
+    totalRows = 1,
     sprites,
     animate = false,
     rotation = 0,
     scale = 1,
-    dialogue = ['']
+    name = 'NPC',
+    dialogue = [''],
+    riddle = null
   }) {
     super({
       position,
       velocity,
       image,
       frames,
+      row,
+      totalRows,
       sprites,
       animate,
       rotation,
       scale
     })
 
+    this.name = name
     this.dialogue = dialogue
     this.dialogueIndex = 0
+    this.riddle = riddle
+    this.riddleSolved = false
   }
 }
