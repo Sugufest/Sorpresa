@@ -8,128 +8,222 @@ const battleBackground = new Sprite({
   image: battleBackgroundImage
 })
 
-let draggle
-let emby
-let renderedSprites
-let battleAnimationId
-let queue
+let enemyMonster
+let playerMonster
+let renderedSprites = []
+let battleAnimationId = null
+let queue = []
+
+const fallbackAttacks = {
+  'Gomu Gomu': { name: 'Gomu Gomu', damage: 30, type: 'Paramecia', color: '#dc2626' },
+  'Santoryu': { name: 'Santoryu', damage: 25, type: 'Espada', color: '#16a34a' },
+  'Diable Jambe': { name: 'Diable Jambe', damage: 35, type: 'Fuego', color: '#ea580c' },
+  'Haki': { name: 'Haki', damage: 20, type: 'Voluntad', color: '#2563eb' }
+}
+
+function getAttackData(attackName) {
+  if (typeof attacks !== 'undefined' && attacks[attackName]) {
+    return attacks[attackName]
+  }
+  return (
+    fallbackAttacks[attackName] || {
+      name: attackName,
+      damage: 20,
+      type: 'Normal',
+      color: '#111111'
+    }
+  )
+}
+
+function drawBattleBackgroundFallback() {
+  if (battleBackgroundImage.complete && battleBackgroundImage.naturalWidth > 0) {
+    battleBackground.draw()
+    return
+  }
+
+  const grad = c.createLinearGradient(0, 0, 0, canvas.height)
+  grad.addColorStop(0, '#0f172a')
+  grad.addColorStop(0.55, '#1d4ed8')
+  grad.addColorStop(1, '#0284c7')
+  c.fillStyle = grad
+  c.fillRect(0, 0, canvas.width, canvas.height)
+
+  // Suelo / plataforma de combate retro
+  c.fillStyle = '#fde68a'
+  c.beginPath()
+  c.ellipse(260, 410, 140, 38, 0, 0, Math.PI * 2)
+  c.fill()
+
+  c.beginPath()
+  c.ellipse(760, 210, 140, 38, 0, 0, Math.PI * 2)
+  c.fill()
+}
+
+function returnToOverworld() {
+  gsap.to('#overlappingDiv', {
+    opacity: 1,
+    duration: 0.35,
+    onComplete: () => {
+      if (battleAnimationId) cancelAnimationFrame(battleAnimationId)
+      const ui = document.querySelector('#userInterface')
+      if (ui) ui.style.display = 'none'
+
+      battle.initiated = false
+      animate()
+
+      gsap.to('#overlappingDiv', {
+        opacity: 0,
+        duration: 0.35
+      })
+
+      if (typeof audio !== 'undefined' && audio.Map && audio.Map.play) {
+        audio.Map.play()
+      }
+    }
+  })
+}
 
 function initBattle() {
-  document.querySelector('#userInterface').style.display = 'block'
-  document.querySelector('#dialogueBox').style.display = 'none'
-  document.querySelector('#enemyHealthBar').style.width = '100%'
-  document.querySelector('#playerHealthBar').style.width = '100%'
-  document.querySelector('#attacksBox').replaceChildren()
+  const ui = document.querySelector('#userInterface')
+  const dialogueBox = document.querySelector('#dialogueBox')
+  const enemyHealthBar = document.querySelector('#enemyHealthBar')
+  const playerHealthBar = document.querySelector('#playerHealthBar')
+  const attacksBox = document.querySelector('#attacksBox')
+  const enemyNameEl = document.querySelector('#enemyName')
+  const playerNameEl = document.querySelector('#playerName')
+  const attackTypeEl = document.querySelector('#attackType')
 
-  draggle = new Monster(monsters.Draggle)
-  emby = new Monster(monsters.Emby)
-  renderedSprites = [draggle, emby]
+  if (ui) ui.style.display = 'block'
+  if (dialogueBox) dialogueBox.style.display = 'none'
+  if (enemyHealthBar) enemyHealthBar.style.width = '100%'
+  if (playerHealthBar) playerHealthBar.style.width = '100%'
+  if (attacksBox) attacksBox.replaceChildren()
+  if (attackTypeEl) {
+    attackTypeEl.textContent = 'Tipo'
+    attackTypeEl.style.color = '#111111'
+  }
+
+  const enemyConfig =
+    typeof monsters !== 'undefined' && monsters.Draggle
+      ? monsters.Draggle
+      : {
+          position: { x: 700, y: 120 },
+          image: p2Img,
+          frames: { max: 4, hold: 16 },
+          row: 0,
+          totalRows: 4,
+          scale: 0.85,
+          isEnemy: true,
+          name: 'Guardián Pirata',
+          attacks: [fallbackAttacks['Santoryu'], fallbackAttacks['Haki']]
+        }
+
+  const playerConfig =
+    typeof monsters !== 'undefined' && monsters.Emby
+      ? monsters.Emby
+      : {
+          position: { x: 200, y: 310 },
+          image: gameState.selectedChar === 'p2' ? p2Img : p1Img,
+          frames: { max: 4, hold: 16 },
+          row: 1,
+          totalRows: 4,
+          scale: 0.9,
+          isEnemy: false,
+          name: gameState.playerName || 'Capitán',
+          attacks: [
+            fallbackAttacks['Gomu Gomu'],
+            fallbackAttacks['Diable Jambe'],
+            fallbackAttacks['Santoryu'],
+            fallbackAttacks['Haki']
+          ]
+        }
+
+  enemyMonster = new Monster(enemyConfig)
+  playerMonster = new Monster(playerConfig)
+  renderedSprites = [enemyMonster, playerMonster]
   queue = []
 
-  emby.attacks.forEach((attack) => {
+  if (enemyNameEl) enemyNameEl.textContent = enemyMonster.name
+  if (playerNameEl) playerNameEl.textContent = playerMonster.name
+
+  playerMonster.attacks.forEach((attack) => {
     const button = document.createElement('button')
-    button.innerHTML = attack.name
-    document.querySelector('#attacksBox').append(button)
+    button.type = 'button'
+    button.textContent = attack.name
+    if (attacksBox) attacksBox.append(button)
   })
 
-  // our event listeners for our buttons (attack)
-  document.querySelectorAll('button').forEach((button) => {
+  // Solo escuchamos los botones dentro de #attacksBox
+  document.querySelectorAll('#attacksBox button').forEach((button) => {
     button.addEventListener('click', (e) => {
-      const selectedAttack = attacks[e.currentTarget.innerHTML]
-      emby.attack({
+      if (dialogueBox && dialogueBox.style.display === 'block') return
+
+      const selectedAttack = getAttackData(e.currentTarget.textContent)
+      playerMonster.attack({
         attack: selectedAttack,
-        recipient: draggle,
+        recipient: enemyMonster,
         renderedSprites
       })
 
-      if (draggle.health <= 0) {
+      if (enemyMonster.health <= 0) {
         queue.push(() => {
-          draggle.faint()
+          enemyMonster.faint()
         })
         queue.push(() => {
-          // fade back to black
-          gsap.to('#overlappingDiv', {
-            opacity: 1,
-            onComplete: () => {
-              cancelAnimationFrame(battleAnimationId)
-              animate()
-              document.querySelector('#userInterface').style.display = 'none'
-
-              gsap.to('#overlappingDiv', {
-                opacity: 0
-              })
-
-              battle.initiated = false
-              audio.Map.play()
-            }
-          })
+          returnToOverworld()
         })
+        return
       }
 
-      // draggle or enemy attacks right here
+      const enemyAttacks = enemyMonster.attacks || [fallbackAttacks['Haki']]
       const randomAttack =
-        draggle.attacks[Math.floor(Math.random() * draggle.attacks.length)]
+        enemyAttacks[Math.floor(Math.random() * enemyAttacks.length)]
 
       queue.push(() => {
-        draggle.attack({
+        enemyMonster.attack({
           attack: randomAttack,
-          recipient: emby,
+          recipient: playerMonster,
           renderedSprites
         })
 
-        if (emby.health <= 0) {
+        if (playerMonster.health <= 0) {
           queue.push(() => {
-            emby.faint()
+            playerMonster.faint()
           })
-
           queue.push(() => {
-            // fade back to black
-            gsap.to('#overlappingDiv', {
-              opacity: 1,
-              onComplete: () => {
-                cancelAnimationFrame(battleAnimationId)
-                animate()
-                document.querySelector('#userInterface').style.display = 'none'
-
-                gsap.to('#overlappingDiv', {
-                  opacity: 0
-                })
-
-                battle.initiated = false
-                audio.Map.play()
-              }
-            })
+            returnToOverworld()
           })
         }
       })
     })
 
     button.addEventListener('mouseenter', (e) => {
-      const selectedAttack = attacks[e.currentTarget.innerHTML]
-      document.querySelector('#attackType').innerHTML = selectedAttack.type
-      document.querySelector('#attackType').style.color = selectedAttack.color
+      const selectedAttack = getAttackData(e.currentTarget.textContent)
+      if (attackTypeEl) {
+        attackTypeEl.textContent = selectedAttack.type
+        attackTypeEl.style.color = selectedAttack.color
+      }
     })
   })
 }
 
 function animateBattle() {
   battleAnimationId = window.requestAnimationFrame(animateBattle)
-  battleBackground.draw()
-
-  console.log(battleAnimationId)
+  drawBattleBackgroundFallback()
 
   renderedSprites.forEach((sprite) => {
     sprite.draw()
   })
 }
 
-animate()
-// initBattle()
-// animateBattle()
-
-document.querySelector('#dialogueBox').addEventListener('click', (e) => {
-  if (queue.length > 0) {
-    queue[0]()
-    queue.shift()
-  } else e.currentTarget.style.display = 'none'
-})
+const battleDialogueBox = document.querySelector('#dialogueBox')
+if (battleDialogueBox) {
+  battleDialogueBox.addEventListener('click', (e) => {
+    if (queue.length > 0) {
+      queue[0]()
+      queue.shift()
+    } else {
+      e.currentTarget.style.display = 'none'
+    }
+  })
+}
