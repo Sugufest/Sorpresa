@@ -5,13 +5,11 @@ canvas.width = 1024
 canvas.height = 576
 c.imageSmoothingEnabled = false
 
-const MAP_WIDTH_TILES = 70
 const offset = {
   x: -735,
   y: -650
 }
 
-// Estado global del juego y progreso
 const gameState = {
   started: false,
   playerName: 'Capitán',
@@ -28,138 +26,38 @@ const gameState = {
 
 let multiplayerChannel = null
 
-// Fallbacks seguros por si algún archivo data/*.js aún no está creado
-const safeCollisions =
-  typeof collisions !== 'undefined' && Array.isArray(collisions)
-    ? collisions
-    : []
-const safeBattleZonesData =
-  typeof battleZonesData !== 'undefined' && Array.isArray(battleZonesData)
-    ? battleZonesData
-    : []
-const safeCharactersMapData =
-  typeof charactersMapData !== 'undefined' && Array.isArray(charactersMapData)
-    ? charactersMapData
-    : []
-
-function chunkGrid(arr, cols = MAP_WIDTH_TILES) {
-  const grid = []
-  for (let i = 0; i < arr.length; i += cols) {
-    grid.push(arr.slice(i, cols + i))
-  }
-  return grid
-}
-
-const collisionsMap = chunkGrid(safeCollisions)
-const battleZonesMap = chunkGrid(safeBattleZonesData)
-const charactersMap = chunkGrid(safeCharactersMapData)
-
-const boundaries = []
-collisionsMap.forEach((row, i) => {
-  row.forEach((symbol, j) => {
-    if (symbol === 1025) {
-      boundaries.push(
-        new Boundary({
-          position: {
-            x: j * Boundary.width + offset.x,
-            y: i * Boundary.height + offset.y
-          }
-        })
-      )
-    }
-  })
-})
-
-const battleZones = []
-battleZonesMap.forEach((row, i) => {
-  row.forEach((symbol, j) => {
-    if (symbol === 1025) {
-      battleZones.push(
-        new Boundary({
-          position: {
-            x: j * Boundary.width + offset.x,
-            y: i * Boundary.height + offset.y
-          }
-        })
-      )
-    }
-  })
-})
-
-// Carga una imagen y vuelve transparentes los píxeles de fondo claro/blanco
-function loadTransparentSpriteSheet(src) {
-  const img = new Image()
-  img.crossOrigin = 'anonymous'
-  const raw = new Image()
-  raw.crossOrigin = 'anonymous'
-
-  raw.onload = () => {
-    const temp = document.createElement('canvas')
-    temp.width = raw.naturalWidth
-    temp.height = raw.naturalHeight
-    const tctx = temp.getContext('2d')
-    tctx.drawImage(raw, 0, 0)
-
-    const imgData = tctx.getImageData(0, 0, temp.width, temp.height)
-    const d = imgData.data
-    // Tomamos el color de la esquina superior izquierda como referencia del fondo
-    const bgR = d[0]
-    const bgG = d[1]
-    const bgB = d[2]
-
-    for (let i = 0; i < d.length; i += 4) {
-      const r = d[i]
-      const g = d[i + 1]
-      const b = d[i + 2]
-      const diffBg =
-        Math.abs(r - bgR) + Math.abs(g - bgG) + Math.abs(b - bgB)
-      const isVeryLight = r > 225 && g > 225 && b > 225
-      if (diffBg < 38 || isVeryLight) {
-        d[i + 3] = 0
-      }
-    }
-
-    tctx.putImageData(imgData, 0, 0)
-    img.src = temp.toDataURL('image/png')
-  }
-
-  raw.onerror = () => {
-    img.src = src
-  }
-
-  raw.src = src
-  return img
-}
-
-const p1Src =
+const p1Img = new Image()
+p1Img.src =
   (window.GAME_ASSETS &&
     window.GAME_ASSETS.characters &&
     window.GAME_ASSETS.characters.p1) ||
   'cfda413e-f310-4622-b154-a73d6f181e4b.jpg'
 
-const p2Src =
+const p2Img = new Image()
+p2Img.src =
   (window.GAME_ASSETS &&
     window.GAME_ASSETS.characters &&
     window.GAME_ASSETS.characters.p2) ||
   'bc995b56-f36e-4c9b-9854-1ed0594ecba0.jpg'
 
-const p1Img = loadTransparentSpriteSheet(p1Src)
-const p2Img = loadTransparentSpriteSheet(p2Src)
-
-// Dibuja un frame específico de la hoja 4x4 a un tamaño retro limpio
-function drawGridSprite(img, row, col, x, y, size = 56) {
+// Dibuja un frame de la cuadrícula 4x4 directamente (sin getImageData)
+function drawGridSprite(img, row, col, x, y, size = 60) {
   if (!img.complete || img.naturalWidth === 0) return
-  const fw = img.naturalWidth / 4
-  const fh = img.naturalHeight / 4
-  // Pequeño margen interno para evitar bordes sucios entre celdas
-  const padX = fw * 0.06
-  const padY = fh * 0.04
+  const cols = 4
+  const rows = 4
+  const fw = img.naturalWidth / cols
+  const fh = img.naturalHeight / rows
+
+  // Ajuste ligero hacia el centro de cada celda para evitar líneas divisorias
+  const marginX = fw * 0.08
+  const marginY = fh * 0.06
+
   c.drawImage(
     img,
-    col * fw + padX,
-    row * fh + padY,
-    fw - padX * 2,
-    fh - padY * 2,
+    col * fw + marginX,
+    row * fh + marginY,
+    fw - marginX * 2,
+    fh - marginY * 2,
     x,
     y,
     size,
@@ -167,64 +65,55 @@ function drawGridSprite(img, row, col, x, y, size = 56) {
   )
 }
 
-// Dibuja una isla estilo Pokémon GBA (mar, playa, césped, camino y palmeras)
-function drawFallbackIsland() {
+function drawIslandWorld() {
   const ox = gameState.worldX
   const oy = gameState.worldY
 
-  // Mar
-  c.fillStyle = '#1e88e5'
+  // Mar azul brillante
+  c.fillStyle = '#1976d2'
   c.fillRect(0, 0, canvas.width, canvas.height)
 
-  // Olas suaves decorativas
-  c.fillStyle = '#64b5f6'
-  for (let i = 0; i < 18; i++) {
-    const wx = ((i * 140 + ox * 0.3) % (canvas.width + 140) + (canvas.width + 140)) % (canvas.width + 140) - 70
-    const wy = ((i * 75 + oy * 0.3) % (canvas.height + 75) + (canvas.height + 75)) % (canvas.height + 75) - 30
-    c.fillRect(wx, wy, 44, 6)
-  }
+  // Arena de la isla
+  c.fillStyle = '#f5d08a'
+  c.fillRect(150 + ox, 75 + oy, 724, 426)
 
-  // Arena de la playa
-  c.fillStyle = '#f6d38b'
-  c.fillRect(140 + ox, 70 + oy, 744, 436)
+  // Pasto verde
+  c.fillStyle = '#4caf50'
+  c.fillRect(190 + ox, 115 + oy, 644, 346)
 
-  // Césped principal
-  c.fillStyle = '#66bb6a'
-  c.fillRect(180 + ox, 110 + oy, 664, 356)
-
-  // Camino de tierra hacia el centro
+  // Caminos de tierra
   c.fillStyle = '#d7b899'
-  c.fillRect(464 + ox, 110 + oy, 96, 356)
-  c.fillRect(220 + ox, 240 + oy, 584, 80)
+  c.fillRect(468 + ox, 115 + oy, 88, 346)
+  c.fillRect(230 + ox, 248 + oy, 564, 72)
 
-  // Borde superior decorativo (árboles / arbustos)
+  // Árboles en la isla
   const trees = [
-    [200, 120],
-    [260, 120],
-    [700, 120],
-    [760, 120],
-    [200, 390],
-    [760, 390]
+    [215, 130],
+    [280, 130],
+    [680, 130],
+    [745, 130],
+    [215, 385],
+    [745, 385]
   ]
   trees.forEach(([tx, ty]) => {
     const x = tx + ox
     const y = ty + oy
     c.fillStyle = '#5d4037'
-    c.fillRect(x + 18, y + 32, 12, 22)
-    c.fillStyle = '#2e7d32'
-    c.fillRect(x, y, 48, 36)
-    c.fillStyle = '#43a047'
-    c.fillRect(x + 6, y - 6, 36, 20)
+    c.fillRect(x + 18, y + 30, 12, 22)
+    c.fillStyle = '#1b5e20'
+    c.fillRect(x, y, 48, 34)
+    c.fillStyle = '#388e3c'
+    c.fillRect(x + 6, y - 6, 36, 18)
   })
 }
 
 const player = {
   position: {
-    x: canvas.width / 2 - 28,
-    y: canvas.height / 2 - 28
+    x: canvas.width / 2 - 30,
+    y: canvas.height / 2 - 30
   },
-  width: 56,
-  height: 56,
+  width: 60,
+  height: 60,
   row: 0,
   col: 0,
   frameElapsed: 0,
@@ -252,102 +141,19 @@ const player = {
   }
 }
 
-// NPCs de One Piece con acertijos
-const characters = [
-  {
-    name: 'Luffy',
-    position: { x: 290, y: 245 },
-    width: 56,
-    height: 56,
+function makeNpc({ name, x, y, sprite, dialogue, riddle }) {
+  return {
+    name,
+    position: { x, y },
+    width: 60,
+    height: 60,
     row: 0,
     col: 0,
-    sprite: 'p1',
-    dialogue: [
-      '¡Shishishi! ¡El One Piece está más allá del Grand Line!',
-      'Pero antes de seguir, responde mi acertijo sobre este viaje de 6 meses:'
-    ],
+    sprite,
+    dialogue,
     dialogueIndex: 0,
     riddleSolved: false,
-    riddle: {
-      question: '¿Cuál es el sueño más grande de Luffy?',
-      options: [
-        'Ser el Rey de los Piratas',
-        'Tener un barco gigante',
-        'Comer toda la carne del mar'
-      ],
-      answerIndex: 0,
-      rewardText: '¡Bien hecho! Obtuviste el Primer Fragmento del Eternal Pose.'
-    },
-    draw() {
-      const img = this.sprite === 'p2' ? p2Img : p1Img
-      drawGridSprite(img, this.row, this.col, this.position.x, this.position.y, this.width)
-      c.fillStyle = '#ffffff'
-      c.strokeStyle = '#111111'
-      c.lineWidth = 3
-      c.font = '10px "Press Start 2P", cursive'
-      c.textAlign = 'center'
-      c.strokeText(this.name, this.position.x + this.width / 2, this.position.y - 8)
-      c.fillText(this.name, this.position.x + this.width / 2, this.position.y - 8)
-      c.textAlign = 'left'
-    }
-  },
-  {
-    name: 'Zoro',
-    position: { x: 680, y: 245 },
-    width: 56,
-    height: 56,
-    row: 0,
-    col: 0,
-    sprite: 'p2',
-    dialogue: [
-      'Tch... no me digas que te perdiste otra vez.',
-      'Demuestra que sabes leer el rumbo antes de avanzar:'
-    ],
-    dialogueIndex: 0,
-    riddleSolved: false,
-    riddle: {
-      question: '¿Cuántas espadas usa Zoro habitualmente?',
-      options: ['Dos espadas', 'Tres espadas', 'Una katana'],
-      answerIndex: 1,
-      rewardText: 'Nada mal... Aquí tienes el Segundo Fragmento del Eternal Pose.'
-    },
-    draw() {
-      const img = this.sprite === 'p2' ? p2Img : p1Img
-      drawGridSprite(img, this.row, this.col, this.position.x, this.position.y, this.width)
-      c.fillStyle = '#ffffff'
-      c.strokeStyle = '#111111'
-      c.lineWidth = 3
-      c.font = '10px "Press Start 2P", cursive'
-      c.textAlign = 'center'
-      c.strokeText(this.name, this.position.x + this.width / 2, this.position.y - 8)
-      c.fillText(this.name, this.position.x + this.width / 2, this.position.y - 8)
-      c.textAlign = 'left'
-    }
-  },
-  {
-    name: 'Nami',
-    position: { x: 484, y: 125 },
-    width: 56,
-    height: 56,
-    row: 0,
-    col: 0,
-    sprite: 'p1',
-    dialogue: [
-      '¡El clima en este mar cambia en segundos!',
-      'Resuelve este último acertijo y te diré dónde está el verdadero tesoro:'
-    ],
-    dialogueIndex: 0,
-    riddleSolved: false,
-    riddle: {
-      question: '¿Qué encontramos al final de toda esta aventura de 6 meses?',
-      options: [
-        'Solo monedas de oro',
-        'Un mapa vacío',
-        'Al mayor tesoro: él, mi One Piece'
-      ],
-      answerIndex: 2,
-      rewardText: '¡Lo descubriste! El verdadero One Piece es él.'
-    },
+    riddle,
     draw() {
       const img = this.sprite === 'p2' ? p2Img : p1Img
       drawGridSprite(img, this.row, this.col, this.position.x, this.position.y, this.width)
@@ -361,7 +167,71 @@ const characters = [
       c.textAlign = 'left'
     }
   }
+}
+
+const characters = [
+  makeNpc({
+    name: 'Luffy',
+    x: 290,
+    y: 250,
+    sprite: 'p1',
+    dialogue: [
+      '¡Shishishi! ¡El One Piece está más allá del Grand Line!',
+      'Responde mi acertijo para avanzar en estos 6 meses:'
+    ],
+    riddle: {
+      question: '¿Cuál es el sueño más grande de Luffy?',
+      options: [
+        'Ser el Rey de los Piratas',
+        'Tener un barco gigante',
+        'Comer toda la carne del mar'
+      ],
+      answerIndex: 0,
+      rewardText: '¡Bien hecho! Obtuviste el Primer Fragmento del Eternal Pose.'
+    }
+  }),
+  makeNpc({
+    name: 'Zoro',
+    x: 675,
+    y: 250,
+    sprite: 'p2',
+    dialogue: [
+      'Tch... no me digas que te perdiste otra vez.',
+      'Demuestra que sabes leer el rumbo:'
+    ],
+    riddle: {
+      question: '¿Cuántas espadas usa Zoro habitualmente?',
+      options: ['Dos espadas', 'Tres espadas', 'Una katana'],
+      answerIndex: 1,
+      rewardText: 'Nada mal... Aquí tienes el Segundo Fragmento del Eternal Pose.'
+    }
+  }),
+  makeNpc({
+    name: 'Nami',
+    x: 482,
+    y: 125,
+    sprite: 'p1',
+    dialogue: [
+      '¡El clima en este mar cambia en segundos!',
+      'Resuelve este último acertijo para descubrir el tesoro:'
+    ],
+    riddle: {
+      question: '¿Qué encontramos al final de toda esta aventura de 6 meses?',
+      options: [
+        'Solo monedas de oro',
+        'Un mapa vacío',
+        'Al mayor tesoro: él, mi One Piece'
+      ],
+      answerIndex: 2,
+      rewardText: '¡Lo descubriste! El verdadero One Piece es él.'
+    }
+  })
 ]
+
+const boundaries = []
+const battleZones = []
+const movables = [...characters]
+const battle = { initiated: false }
 
 const keys = {
   w: { pressed: false },
@@ -372,12 +242,6 @@ const keys = {
 
 let lastKey = ''
 let animationId = null
-
-const movables = [...boundaries, ...battleZones, ...characters]
-
-const battle = {
-  initiated: false
-}
 
 function localRectangularCollision({ rectangle1, rectangle2 }) {
   return (
@@ -572,33 +436,25 @@ function broadcastState() {
 function animate() {
   animationId = window.requestAnimationFrame(animate)
 
-  // 1. Limpiamos TODO el frame anterior para que no haya estelas negras
   c.clearRect(0, 0, canvas.width, canvas.height)
+  drawIslandWorld()
 
-  // 2. Dibujamos el escenario base de la isla
-  drawFallbackIsland()
-
-  // 3. Dibujamos NPCs
   characters.forEach((ch) => ch.draw())
-
-  // 4. Dibujamos al jugador
   player.draw()
 
-  // 5. Dibujamos otros jugadores conectados en la sala (hasta 4)
   const remoteList = Object.values(gameState.remotePlayers).slice(0, 3)
   remoteList.forEach((rp, idx) => {
-    const rx = player.position.x + (idx + 1) * 58
+    const rx = player.position.x + (idx + 1) * 62
     const ry = player.position.y
     const img = rp.char === 'p2' ? p2Img : p1Img
-    drawGridSprite(img, rp.row || 0, rp.col || 0, rx, ry, 52)
+    drawGridSprite(img, rp.row || 0, rp.col || 0, rx, ry, 54)
     c.fillStyle = '#fbbf24'
     c.font = '9px "Press Start 2P", cursive'
     c.textAlign = 'center'
-    c.fillText(rp.name || 'Tripulante', rx + 26, ry - 6)
+    c.fillText(rp.name || 'Tripulante', rx + 27, ry - 6)
     c.textAlign = 'left'
   })
 
-  // 6. Aviso visual si estás cerca de un NPC
   if (gameState.started && !player.isInteracting && !battle.initiated) {
     const nearby = findNearbyCharacter()
     if (nearby) {
@@ -607,7 +463,11 @@ function animate() {
       c.fillStyle = '#fbbf24'
       c.font = '10px "Press Start 2P", cursive'
       c.textAlign = 'center'
-      c.fillText(`[ESPACIO] Hablar con ${nearby.name}`, canvas.width / 2, canvas.height - 27)
+      c.fillText(
+        `[ESPACIO] Hablar con ${nearby.name}`,
+        canvas.width / 2,
+        canvas.height - 27
+      )
       c.textAlign = 'left'
     }
   }
